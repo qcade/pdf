@@ -2,8 +2,11 @@ package pdf
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -73,5 +76,44 @@ func TestAES256InconsistentPermissions(t *testing.T) {
 	}
 	if _, err := NewReader(bytes.NewReader(data), int64(len(data))); err == nil || err == ErrInvalidPassword {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// padAES256Entries appends n bytes of fill to the fixture's O and U entries.
+// The fixtures end with the encryption dictionary, so only startxref moves.
+func padAES256Entries(t *testing.T, data []byte, n int, fill string) []byte {
+	t.Helper()
+	padding := strings.Repeat(fill, n)
+	out := regexp.MustCompile(`/([OU]) <([0-9a-f]{96})>`).ReplaceAll(data, []byte("/$1 <${2}"+padding+">"))
+	if len(out) != len(data)+2*len(padding) {
+		t.Fatal("fixture has no 48-byte O and U entries")
+	}
+	xref := bytes.LastIndex(out, []byte("\nxref\n")) + 1
+	return regexp.MustCompile(`startxref\n\d+`).ReplaceAll(out, []byte(fmt.Sprintf("startxref\n%d", xref)))
+}
+
+// Workiva's Wdesk zero-pads O and U to 127 bytes.
+func TestAES256PaddedEntries(t *testing.T) {
+	for _, tc := range []struct{ file, password string }{{"r5", ""}, {"r6", "café"}, {"r6", "owner"}} {
+		t.Run(tc.file+" "+tc.password, func(t *testing.T) {
+			data, err := os.ReadFile("testdata/aes256-" + tc.file + ".pdf")
+			if err != nil {
+				t.Fatal(err)
+			}
+			open := func(data []byte) (*Reader, error) {
+				passwords := []string{tc.password, ""}
+				return NewReaderEncrypted(bytes.NewReader(data), int64(len(data)), func() string { pw := passwords[0]; passwords = passwords[1:]; return pw })
+			}
+			r, err := open(padAES256Entries(t, data, 79, "00"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if title := r.Trailer().Key("Info").Key("Title").Text(); title != "Encrypted sample" {
+				t.Fatalf("title %q", title)
+			}
+			if _, err := open(padAES256Entries(t, data, 79, "01")); err == nil || !strings.Contains(err.Error(), "entry") {
+				t.Fatalf("non-zero padding: got %v", err)
+			}
+		})
 	}
 }

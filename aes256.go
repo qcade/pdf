@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"fmt"
+	"strings"
 
 	"github.com/xdg-go/stringprep"
 )
@@ -26,6 +27,14 @@ func (r *Reader) initAES256(d dict, password string) error {
 	}
 	if n := d["Length"]; n != nil && n != int64(256) {
 		return fmt.Errorf("malformed PDF: invalid AES-256 key length")
+	}
+	// Some producers (Workiva's Wdesk) zero-pad the 48-byte O and U entries
+	// to 127 bytes. The padding carries nothing and must not enter the owner
+	// hash, which covers U.
+	for _, field := range []name{"O", "U"} {
+		if s, ok := d[field].(string); ok && len(s) > 48 && strings.Trim(s[48:], "\x00") == "" {
+			d[field] = s[:48]
+		}
 	}
 	for field, size := range map[name]int{"O": 48, "U": 48, "OE": 32, "UE": 32, "Perms": 16} {
 		if s, ok := d[field].(string); !ok || len(s) != size {
