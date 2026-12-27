@@ -39,3 +39,20 @@ func TestReads40BitRC4WithEmptyUserPassword(t *testing.T) {
 		})
 	}
 }
+
+// A 128-bit RC4 page whose encryption is written as version 4, with a crypt
+// filter that names RC4 (/CFM /V2) instead of AES.
+func TestReadsRC4CryptFilter(t *testing.T) {
+	f, r, err := Open("testdata/rc4-v4.pdf")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer f.Close()
+	text, err := r.Page(1).GetPlainText(nil)
+	if err != nil {
+		t.Fatalf("page text: %v", err)
+	}
+	if !strings.Contains(text, "rc4 crypt filter reads this line") {
+		t.Fatalf("page text %q does not carry the line", text)
+	}
+}

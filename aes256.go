@@ -22,7 +22,7 @@ func (r *Reader) CopyRestricted() bool { return r.copyRestricted }
 // earlier Adobe extension's single SHA-256 digest in place of algorithm 2.B.
 func (r *Reader) initAES256(d dict, password string) error {
 	rev, _ := d["R"].(int64)
-	if (rev != 5 && rev != 6) || !standardAESFilter(d, "AESV3", 32) {
+	if (rev != 5 && rev != 6) || !standardFilter(d, "AESV3", 32) {
 		return fmt.Errorf("unsupported PDF: V=5 security handler (R=%d)", rev)
 	}
 	if n := d["Length"]; n != nil && n != int64(256) {
