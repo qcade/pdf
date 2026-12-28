@@ -1225,7 +1225,7 @@ func (r *Reader) initEncrypt(password string) error {
 		return fmt.Errorf("malformed PDF: %d-bit encryption key", n)
 	}
 	V, _ := encrypt["V"].(int64)
-	if V != 1 && V != 2 && (V != 4 || !okayV4(encrypt)) {
+	if V != 1 && V != 2 && (V != 4 || !okayV4(encrypt) && !rc4V4(encrypt)) {
 		return fmt.Errorf("unsupported PDF: encryption version V=%d; %v", V, objfmt(encrypt))
 	}
 
@@ -1313,16 +1313,20 @@ func (r *Reader) initEncrypt(password string) error {
 	}
 
 	r.key = key
-	r.useAES = V == 4
+	r.useAES = V == 4 && !rc4V4(encrypt)
 
 	return nil
 }
 
 var ErrInvalidPassword = fmt.Errorf("encrypted PDF: invalid password")
 
-func okayV4(encrypt dict) bool { return standardAESFilter(encrypt, "AESV2", 16) }
+func okayV4(encrypt dict) bool { return standardFilter(encrypt, "AESV2", 16) }
 
-func standardAESFilter(encrypt dict, method name, length int64) bool {
+// rc4V4 reports whether encryption version 4 names RC4 as its cipher (a crypt
+// filter with /CFM /V2): the same as version 2 with a 128-bit key.
+func rc4V4(encrypt dict) bool { return standardFilter(encrypt, "V2", 16) }
+
+func standardFilter(encrypt dict, method name, length int64) bool {
 	cf, ok := encrypt["CF"].(dict)
 	if !ok {
 		return false
